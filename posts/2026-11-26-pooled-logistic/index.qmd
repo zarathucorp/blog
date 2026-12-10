@@ -14,69 +14,61 @@ date: 2026-11-26
 format: html
 execute:
   freeze: true
-draft: true
+draft: false
 license: CC BY-NC
 ---
 
 ## Introduction
 
-지난 글 [RWD를 이용한 RCT 모방 : Target Trial Emulation by Clone-Censor-Weight method](https://blog.zarathu.com/posts/2024-10-17-tte/) 에서는 Clone Censor Weight(CCW)로 target trial을 모방하고, weighted Cox model로 hazard ratio(HR)를 구했습니다. HR은 "위험이 몇 배가 되는가"를 알려주지만, "n년 동안 각 군에서 몇 %가 사건을 겪는가"에는 답하지 못합니다\[1\]. <br>
+지난 글 [RWD를 이용한 RCT 모방 : Target Trial Emulation by Clone-Censor-Weight method](https://blog.zarathu.com/posts/2024-10-17-tte/) 에서는 Clone Censor Weight(CCW)로 target trial을 모방하고, weighted Cox model로 hazard ratio(HR)를 구했습니다. 그러나 "n년 동안 각 군에서 사건이 몇% 발생하는가"에는 답하지 못합니다\[1\]. <br>
 
-하지만 지난 글에서 censoring weight를 만들 때 잠깐 등장한 baseline hazard를 활용하면 이 질문에도 답할 수 있습니다. 결과에 대한 Cox model의 baseline hazard에 HR을 반영해 두 군의 누적발생률을 구하면, 그 차이(RD)와 비(RR)를 계산할 수 있습니다. <br>
-
-그런데 이 방법은 효과가 추적기간 내내 일정하다는 비례위험 가정이 필요하고, 사망 같은 경쟁사건도 제대로 반영하지 못합니다. 특히 CCW에서는 grace period 동안 두 군의 위험이 거의 같다가 그 뒤에 벌어지기 때문에 이 가정이 깨지기 쉽습니다. 이를 보완하는 방법이 바로 pooled logistic regression입니다. 
+물론 baseline hazard를 활용하면, 두 군의 누적발생률을 구해 그 차이(RD)와 비(RR)를 계산할 수 있으나 비례위험 가정이 필요합니다. 특히 CCW에서는 grace period 동안 두 군의 위험이 거의 같다가 그 뒤에 벌어지기 때문에 이 가정이 깨지기 쉽습니다. 이를 보완하는 방법으로 pooled logistic regression을 소개합니다. 
 
 ## Pooled logistic regression
 
-Pooled logistic regression은 추적기간을 짧은 구간으로 나누고, 이번 구간에 사건이 생겼는지를 logistic으로 예측합니다. 이렇게 구한 구간별 확률을 누적하면 "n년 동안 몇 %"가 나옵니다.
+Pooled logistic regression은 추적기간을 짧은 구간(예: 30일)으로 나누고, time변수를 포함한 logistic model로 예측합니다. 그러면 time별 누적 발생률을 구할 수 있고 "n년 동안 몇 %" 에 답할 수 있습니다.
 
 ### Person-period 데이터
 
-우선, 생존 데이터를 일정한 길이(예: 30일)의 구간으로 나누고, 한 사람을 사건이나 censoring이 일어날 때까지 구간마다 한 행으로 펼칩니다. 각 행의 결과변수는 "이 구간에 사건이 일어났는가(0/1)"입니다. 예를 들어, @fig-1 에서 환자 A는 76일째 사건이 생겨 세 번째 구간(`k = 2`)의 `event`가 1이고, 환자 B는 51일째 추적이 끝나 두 행만 남습니다.
+먼저, 일반적인 생존분석의 time-to-event 데이터를 일정한 길이(예: 30일)의 구간으로 나눠, 한 사람이 구간별로 여러행에 나오도록 바꿉니다. 이러면 사건이 일어난 구간에만 결과변수가 1이 됩니다. 아래 @fig-1 에서 환자 A는 76일째 사건이 생겨 세 번째 구간(`k = 2`) 만 `event`가 1이고, 환자 B는 51일째 추적이 끝나 두 행 모두 `event` 는 0입니다.
 
 ![Person-period 데이터로 펼치기](img/person_period.png){#fig-1 width="700" fig-align="center"}
 
-이렇게 쌓은(pooled) 데이터 전체에 logistic regression을 적합하는 것이 pooled logistic regression입니다.
+이렇게 쌓은(pooled) 데이터에 구간 변수를 독립변수로 추가한 logistic model이 pooled logistic regression입니다.
 
 ### 구간별 hazard
 
-적합한 모형의 예측값은 그 구간까지 사건 없이 온 사람이 그 구간에 사건을 겪을 조건부 확률이고, 이것이 **구간별 hazard**입니다. Cox의 hazard는 순간 발생률이라 확률이 아니지만, 시간을 구간으로 나누면 hazard를 이 확률로 정의할 수 있습니다. 이 글에서는 이 값을 hazard라고 부르겠습니다. 구간 번호 `k`를 `factor(k)`나 다항식으로 넣으면 시간에 따라 hazard가 달라지는 모양을 표현할 수 있고, 군 변수를 넣으면 군별 hazard를 얻습니다.
+Model 예측값은 $P(t\text{에 발생} \mid t-1\text{까지 미발생})$ 로 **hazard function** 과 동일한 정의입니다.  Cox model의 hazard는 순간 발생률이라 확률지표가 아니지만, 시간이 연속변수가 아니라면 hazard를 확률로 해석할 수 있습니다. Pooled logistic에 구간을 범주형 또는 다항식으로 넣으면, arm 별 시간에 따른 비선형적인 hazard변화를 볼 수 있고, 회귀식에는 `arm * time` 을 넣으면 됩니다. 
 
 ### 누적발생률
 
-구간별 hazard를 알면 누적발생률은 간단히 계산됩니다. 매 구간 직전까지 사건 없이 남아 있을 확률 $S$에 그 구간의 hazard를 곱해서 더해 가면 됩니다.
+구간별 hazard를 구하면 아래의 식으로 누적발생률을 계산할 수 있습니다. ($S(k)$: time $k$ 까지의 생존율, $h$: hazard)
 
 $$
 \text{CIF}(k) = \sum_{j \le k} S(j-1)\, h(j), \qquad S(k) = \prod_{j \le k} \{1 - h(j)\}
 $$
 
-사망처럼 경쟁사건이 있으면, 죽은 사람은 더 이상 출혈이 생길 수 없습니다. 그래서 사망 hazard $h_d(j)$도 따로 구해 $S(k)$에 $\{1 - h_d(j)\}$를 같이 곱합니다.
+사망과 같은 competing risk event가 있다면 $S(k)$ 를 구할 때 이를 고려해야 합니다\[2\]. ($h_d(j)$: 사망 hazard)
 
 $$
 S(k) = \prod_{j \le k} \{1 - h(j)\}\{1 - h_d(j)\}
 $$
 
-두 군의 누적발생률을 통해 **RD(차이)**와 **RR(비)**을 구할 수 있습니다. <br>
+두 군의 누적발생률을 통해 **RD(Risk Difference)**와 **RR(Risk Ratio)**을 구할 수 있습니다. <br>
 
-CCW의 가중치는 clone마다, 구간마다 다릅니다. 데이터를 구간별로 펼쳐 두면 각 행에 그 구간의 가중치를 붙여 `glm(..., weights = w)`로 적합하면 됩니다. 가중치를 만드는 모형도 같은 데이터에서 같은 방식으로 적합합니다. <br>
-
-군과 시간의 교호작용을 넣으면 두 군의 hazard가 시간에 따라 다른 모양을 가질 수 있어 **비례위험 가정이 필요 없고**, 경쟁사건의 hazard 모형을 하나 더 적합하면 경쟁위험도 다룰 수 있습니다\[2\].
-
-### Cox model과의 관계
-
-구간이 짧아 구간별 hazard $h$가 작으면 odds $h/(1-h)$가 $h$와 거의 같아지고, 구간별 hazard도 Cox의 hazard에 구간 길이를 곱한 값과 거의 같아집니다. 그래서 **pooled logistic의 odds ratio는 Cox model의 HR과 거의 같은 값**이 됩니다\[5\].
+Pooled logistic은 CCW 분석에서 다루기 편합니다. CCW에서는 가중치가 사람마다, 시간마다 바뀌는데 데이터를 이미 구간(예: 한 달)으로 나눠 두었으니 각 행에 그 구간의 가중치를 넣으면 됩니다. 가중치도 같은 데이터로 logistic model을 돌려 구합니다. arm과 시간의 interaction을 넣으면 두 군의 HR이 시간에 따라 달라져도 반영할 수 있어 비례위험 가정도 필요없습니다.
 
 ## 실습
 
 ### 분석 흐름
 
-실습은 @fig-3 의 순서로 진행합니다. 사람 단위 데이터를 **clone**해서 person-period 데이터로 펼치고, censoring 모형으로 가중치를 만든 뒤, 가중치를 준 결과 모형에서 hazard를 예측해 누적발생률을 계산합니다. 신뢰구간은 이 과정 전체를 bootstrap으로 반복해서 구합니다.
+실습 순서는 아래 @fig-3 과 같습니다. 데이터를 clone해 person-period로 펼치고, censoring 모형으로 가중치를 만든 뒤, 가중치를 준 outcome 모형에서 hazard를 예측해 누적발생률을 구합니다. 신뢰구간은 전체 과정을 bootstrap으로 반복해 구합니다.
 
 ![분석 흐름](img/workflow.png){#fig-3 width="750" fig-align="center"}
 
 ### Target trial 설정
 
-이 실습에서는 위염 및 십이지장염(K29) 환자에서 PPI 복용이 상부위장관 출혈을 줄이는지 보는 target trial을 생각해 보겠습니다. 사망은 경쟁사건으로 다룹니다. 이 실습은 pooled logistic을 소개하기 위한 것이므로 임상적 타당성은 고려하지 않았음을 미리 밝힙니다.
+위염 및 십이지장염(K29) 환자에서 PPI 복용이 상부위장관 출혈을 줄이는지 보는 target trial을 가정합니다. 사망은 competing risk로 다룹니다. pooled logistic 소개가 목적이므로 임상적 타당성은 고려하지 않았습니다.
 
 | 항목 | 내용 |
 |---|---|
@@ -84,20 +76,20 @@ CCW의 가중치는 clone마다, 구간마다 다릅니다. 데이터를 구간�
 | Time zero | 위염 진단일 |
 | 전략 1 (ppi) | 진단 후 3개월(90일) 안에 PPI 시작 |
 | 전략 2 (non) | 진단 후 3개월 동안 PPI를 복용하지 않음 |
-| Outcome | ① 상부위장관 출혈 (사망은 경쟁사건), ② 전체 사망 |
+| Outcome | ① 상부위장관 출혈 (사망은 competing risk), ② 전체 사망 |
 | 추적기간 | 24개월 (30일 구간 24개) |
 
-모든 환자를 두 전략에 하나씩 clone하고, 전략을 벗어나는 시점에 **artificial censoring** 합니다. ppi clone은 90일 안에 PPI를 시작하지 않으면 grace period 마지막 날(89일)에, non clone은 90일 안에 PPI를 시작하면 그날 censoring 됩니다. 같은 날 사건과 censoring이 겹치면 사건을 먼저 봅니다.
+모든 환자를 두 전략에 하나씩 clone하고, 전략을 벗어나는 시점에 **artificial censoring** 합니다. ppi clone은 90일 안에 PPI를 시작하지 않으면 89일(grace period 마지막 날)에, non clone은 90일 안에 PPI를 시작하면 그날 censoring 됩니다. 같은 날 사건과 censoring이 겹치면 사건으로 봅니다.
 
 ![환자별 clone 추적 예시](img/clone_timeline.png){#fig-2 width="750" fig-align="center"}
 
-1번 환자는 grace period 안에서 PPI를 시작했으므로 ppi clone은 끝까지 추적되고 non clone은 7일째 censoring 됩니다. 2, 3번 환자는 90일 안에 시작하지 않았으므로 ppi clone이 89일째 censoring 되고 non clone이 계속 추적됩니다. 2번처럼 grace period가 지난 뒤에 PPI를 시작하는 것은 non 전략을 어긴 것이 아니므로 censoring 하지 않습니다. 4번은 PPI를 시작하기 전에 출혈이 생겨 두 clone 모두 사건으로 끝납니다. <br>
+1번 환자는 grace period 안에 PPI를 시작해 ppi clone은 끝까지 추적되고, non clone은 7일째에 censoring 됩니다. 2, 3번 환자는 90일 안에 시작하지 않아 ppi clone이 89일째 censoring 됩니다. 2번처럼 grace period 이후에 PPI를 시작하는 것은 non 전략 위반이 아니므로 censoring 하지 않습니다. 4번은 PPI 시작 전에 출혈이 생겨 두 clone 모두 사건으로 끝납니다. <br>
 
-실제 청구자료라면 진료·처방·사망 자료에서 사람마다 time zero, PPI 시작일, 출혈일, 사망일을 뽑아 사람당 한 행으로 만듭니다. 실습에서는 같은 형태의 가상 데이터 3,000명을 만들어 사용합니다.
+실제 청구자료에서는 진료·처방·사망 자료에서 time zero, PPI 시작일, 출혈일, 사망일을 뽑아 사람당 한 행으로 만듭니다. 이번 실습에서는 같은 형태로 가상 데이터 3,000명을 만들어 사용합니다.
 
 ### 가상 데이터
 
-먼저 필요한 패키지를 불러오고 baseline 공변량을 만듭니다. 나이, 성별, NSAID 복용, 흡연, 동반질환 지수(CCI)입니다.
+Baseline 공변량은 나이, 성별, NSAID 복용, 흡연, 동반질환 지수(CCI)입니다.
 
 ```{r}
 suppressPackageStartupMessages({
@@ -115,14 +107,14 @@ dat <- data.table(id      = 1:N,
                   CCI     = sample(0:2, N, replace = TRUE, prob = c(.5, .3, .2)))
 ```
 
-첫 PPI 처방일은 젊고, 여성이고, CCI가 낮을수록 빠르게 만들었습니다. 대상자의 60%만 PPI를 복용할 가능성이 있다고 가정하였습니다.
+PPI는 젊을수록, 여성일수록, CCI가 낮을수록 빨리 시작하도록 만들었습니다. 대상자의 60%만 PPI를 복용할 수 있다고 가정합니다.
 
 ```{r}
 rate_ppi <- 0.006 * exp(-0.03 * (dat$age - 62) + 0.6 * dat$female - 0.4 * dat$CCI)
 dat[, ppi_day := fifelse(runif(N) < 0.6, floor(rexp(N, rate_ppi)), NA_real_)]
 ```
 
-출혈은 나이가 많고, NSAID를 복용하고, CCI가 높을수록 잘 생기고, **PPI를 시작한 뒤에는 hazard가 0.7배가 된다(30% 감소)**고 설정하였습니다. PPI 시작과 출혈 위험이 같은 공변량의 영향을 받는 confounding 구조입니다.
+출혈은 나이가 많을수록, NSAID를 복용할수록, CCI가 높을수록 잘 생기고, **PPI 시작 후 hazard가 0.7배(30% 감소)**가 되도록 설정했습니다. PPI 시작과 출혈 위험이 같은 공변량의 영향을 받는 confounding 구조입니다.
 
 ```{r}
 h_bleed <- 1.5e-4 * exp(0.05 * (dat$age - 62) + 0.5 * dat$NSAID + 0.4 * dat$CCI - 0.3 * dat$female)
@@ -131,7 +123,7 @@ a <- fifelse(is.na(dat$ppi_day), Inf, dat$ppi_day)
 dat[, bleed_day := floor(fifelse(E <= h_bleed * a, E / h_bleed, a + (E - h_bleed * a) / (0.7 * h_bleed)))]
 ```
 
-출혈과 관계없는 사망(PPI 효과 없음)과 추적종료일을 만듭니다. 출혈의 20%는 같은 날 사망으로 이어지고, 10%는 중간에 추적이 끊깁니다.
+출혈과 무관한 사망(PPI 효과 없음)과 추적종료일을 만듭니다. 출혈의 20%는 같은 날 사망으로 이어지고, 10%는 중간에 추적이 끊깁니다.
 
 ```{r}
 dat[, other_death := floor(rexp(N, 8e-5 * exp(0.07 * (age - 62) + 0.5 * CCI)))]
@@ -139,7 +131,7 @@ dat[, fatal := rbinom(N, 1, 0.2)]
 dat[, end_day := fifelse(runif(N) < 0.1, floor(runif(N, 0, 720)), 720)]
 ```
 
-마지막으로 실제로 관찰되는 값만 남깁니다. 사망이나 추적종료 뒤의 출혈, PPI 처방은 지웁니다.
+실제로 관찰되는 값만 남깁니다. 사망이나 추적종료 이후의 출혈, PPI 처방은 지웁니다.
 
 ```{r}
 dat[, bleed_day := fifelse(bleed_day < pmin(other_death, end_day), bleed_day, NA_real_)]
@@ -151,7 +143,7 @@ dat[, c("other_death", "fatal") := NULL]
 datatable(dat, rownames = F, caption = "dat ; 가상 데이터", options = list(scrollX = T))
 ```
 
-참고로 90일 안에 PPI를 시작한 사람과 그렇지 않은 사람을 그냥 비교하면 다음과 같습니다. PPI를 시작한 사람이 원래 젊고 건강한 데다 immortal time까지 섞여 있어, 출혈이 훨씬 적어 보입니다.
+90일 안에 PPI를 시작한 사람과 아닌 사람을 단순 비교하면 다음과 같습니다. PPI를 시작한 사람은 젊고 건강한 데다 immortal time까지 섞여 있어 출혈이 적어 보입니다.
 
 ```{r}
 dat[, .(N = .N, `Bleeding (%)` = round(mean(!is.na(bleed_day)) * 100, 1),
@@ -161,13 +153,13 @@ dat[, .(N = .N, `Bleeding (%)` = round(mean(!is.na(bleed_day)) * 100, 1),
   datatable(rownames = F, caption = "단순 비교", options = list(dom = "t"))
 ```
 
-이러한 차이를 걷어내고 같은 사람들이 PPI를 먹었을 때와 안 먹었을 때를 비교하려는 것이 CCW입니다.
+CCW는 이 차이를 없애고, 같은 사람들이 PPI를 먹었을 때와 안 먹었을 때를 비교합니다.
 
 ## Clone & Censor
 
 ### Clone
 
-앞에서 정한 규칙대로 모든 사람을 ppi clone과 non clone으로 복제하고, clone마다 전략을 벗어나는 날, 즉 artificial censoring 날짜(`dev_day`)를 정합니다. ppi clone은 90일 안에 시작하지 않은 사람만 89일에, non clone은 90일 안에 시작한 사람만 PPI 시작일에 censoring 됩니다.
+앞의 규칙대로 모든 사람을 ppi clone과 non clone으로 복제하고, clone마다 artificial censoring 날짜(`dev_day`)를 정합니다.
 
 ```{r}
 GRACE <- 90   # grace period (일)
@@ -181,7 +173,7 @@ clone[arm == "non", dev_day := fifelse(start_in_grace, ppi_day, NA_real_)]
 
 ### 추적 종료일과 사유
 
-출혈, 사망, censoring, 추적종료 중 가장 먼저 일어난 날을 추적 종료일(`T`)로, 그 사유를 `status`로 둡니다. 같은 날이면 사건 > 경쟁사건 > censoring 순으로 봅니다.
+출혈, 사망, censoring, 추적종료 중 가장 먼저 일어난 날을 추적 종료일(`T`)로, 그 사유를 `status`로 둡니다. 같은 날이면 사건 > competing risk > censoring 순입니다.
 
 ```{r}
 clone[, T := pmin(bleed_day, death_day, dev_day, end_day, FU - 1, na.rm = TRUE)]
@@ -194,11 +186,11 @@ datatable(clone[id %in% c(1, 3, 4)][order(id, arm)], rownames = F,
           caption = "clone ; 1, 3, 4번 환자", options = list(scrollX = T))
 ```
 
-1번 환자는 7일째 PPI를 시작해 non clone이 7일째 censoring(`dev`) 되고, 3번 환자는 188일째 시작해 ppi clone이 89일째 censoring 됩니다. 4번 환자는 PPI 없이 159일째 출혈이 생겨, non clone은 사건이고 ppi clone은 그 전에 89일째 censoring 됩니다.
+`id` 1번은 7일째 PPI를 시작해 non clone이 7일째 censoring(`dev`) 되고, 3번은 188일째 시작해 ppi clone이 89일째 censoring 됩니다. 4번은 PPI 없이 159일째 출혈이 생겨 non clone은 사건, ppi clone은 그 전인 89일째 censoring 입니다.
 
 ### Person-period 데이터
 
-이제 @fig-1 처럼 각 clone을 30일 구간으로 펼칩니다. 사람 대신 clone이 한 단위가 되므로 `id`와 `arm`을 같이 묶어야 합니다. 마지막 구간에만 `event`(출혈), `compet`(사망), `dev`(censoring) 표시를 합니다. `tstart`, `tstop`은 뒤에서 Cox model과 비교할 때 씁니다.
+각 clone을 30일 구간으로 펼치고 `id`와 `arm`으로 묶습니다. 마지막 구간에만 `event`(출혈), `compet`(사망), `dev`(censoring)를 표시합니다. `tstart`, `tstop`은 Cox model 비교에 씁니다.
 
 ```{r}
 long <- clone[rep(seq_len(.N), floor(T / 30) + 1)]
@@ -215,7 +207,7 @@ datatable(long[id == 4, .(id, arm, k, ppi_day, bleed_day, T, status, event, comp
           rownames = F, caption = "long ; 4번 환자", options = list(scrollX = T))
 ```
 
-4번 환자의 ppi clone은 3행(`k` = 0–2)에서 끝나고 마지막 행이 `dev = 1`, non clone은 6행(`k` = 0–5)에서 끝나고 마지막 행이 `event = 1`입니다. 전체 행 수와 사건 수는 다음과 같습니다.
+4번의 ppi clone은 3행(`k` = 0–2)으로 끝나고 마지막 행이 `dev = 1`, non clone은 6행(`k` = 0–5)으로 끝나고 마지막 행이 `event = 1`입니다. arm별 행 수와 사건 수는 다음과 같습니다.
 
 ```{r}
 long[, .(rows = .N, clones = uniqueN(id), event = sum(event), compet = sum(compet), censored = sum(dev)), by = arm] %>%
@@ -226,11 +218,9 @@ long[, .(rows = .N, clones = uniqueN(id), event = sum(event), compet = sum(compe
 
 ### Censoring 모형
 
-Artificial censoring은 무작위로 일어나지 않습니다. 젊고 건강한 사람이 PPI를 빨리 시작하므로 non clone에서는 출혈 위험이 낮은 사람이 먼저 빠지고, ppi clone에서는 끝까지 시작하지 않은 나이 많고 동반질환이 많은 사람이 빠집니다. 그래서 **censoring 되지 않고 남을 확률의 역수**를 가중치로 줍니다(IPCW). <br>
+Artificial censoring은 무작위가 아닙니다. 젊고 건강한 사람이 PPI를 빨리 시작하므로, non clone에서는 출혈 위험이 낮은 사람이 먼저 빠지고 ppi clone에서는 나이 많고 동반질환이 많은 사람이 빠집니다. 이를 보정하기 위해 **censoring 되지 않고 남을 확률의 역수**를 가중치로 줍니다(IPCW). 지난 글에서는 이 확률을 Cox model로 구했지만, 여기서는 logistic regression으로 예측합니다. <br>
 
-지난 글에서는 이 확률을 Cox model로 구했지만, 여기서는 person-period 데이터에서 "이번 구간에 censoring 되었는가"를 logistic regression으로 예측해 구합니다. <br>
-
-먼저 구간 끝까지 관찰된 행을 표시합니다. 그 구간에 사건이나 경쟁사건이 생겼거나 추적이 끝난 행은 censoring 여부를 알 수 없으므로 censoring 모형에서 뺍니다.
+구간 끝까지 관찰된 행만 censoring 모형에 씁니다. 그 구간에 사건/competing risk가 생겼거나 추적이 끝난 행은 censoring 여부를 알 수 없으므로 제외합니다.
 
 ```{r}
 covs <- c("age", "female", "NSAID", "smoking", "CCI")
@@ -238,7 +228,7 @@ long[, `:=`(p = 1, q = 1, unc = 1L - dev)]   # unc: 그 구간에 censoring 되�
 long[, full := event == 0 & compet == 0 & (dev == 1 | !last | status != "admin")]
 ```
 
-**non clone**은 grace period의 세 구간(`k` = 0, 1, 2)마다 censoring 될 수 있습니다. 각 구간에서 censoring 되지 않을 확률을 공변량으로 적합한 모형(`p`, denominator)과 시간만 넣은 모형(`q`, numerator)을 만듭니다.
+**non clone**은 grace period의 세 구간(`k` = 0, 1, 2)마다 censoring 될 수 있습니다. 구간별로 censoring 되지 않을 확률을 공변량 모형(`p`, denominator)과 시간만 넣은 모형(`q`, numerator)으로 구합니다.
 
 ```{r}
 G  <- GRACE / 30   # grace period 구간 수 (3)
@@ -249,7 +239,7 @@ rs[, `:=`(p = fitted(fd), q = fitted(fn))]
 long[rs, on = .(id, arm, k), `:=`(p = i.p, q = i.q)]
 ```
 
-**ppi clone**은 마지막 grace 구간(`k` = 2)까지 PPI를 시작하지 않은 사람만 censoring 될 수 있습니다. denominator는 이 사람들(`rs`)에서 적합하고, 이미 시작한 사람은 1로 둡니다. numerator는 그 구간에 남아 있는 ppi clone 전체(`rs_all`)에서 적합합니다.
+**ppi clone**은 마지막 grace 구간(`k` = 2)까지 PPI를 시작하지 않은 사람만 censoring 될 수 있습니다. Denominator는 이 사람들(`rs`)에서 적합하고, 이미 시작한 사람은 1로 둡니다. Numerator는 그 구간의 ppi clone 전체(`rs_all`)에서 적합합니다.
 
 ```{r}
 rs_all <- long[arm == "ppi" & k == G - 1 & full == TRUE]
@@ -262,9 +252,9 @@ long[rs, on = .(id, arm, k), p := i.p]
 long[rs_all, on = .(id, arm, k), q := i.q]
 ```
 
-numerator를 denominator처럼 "아직 시작하지 않은 사람"에서만 적합하면 numerator가 각자의 치료 이력에 따라 달라져 결과가 틀어집니다. numerator에는 결과 모형에 들어가는 변수(군과 시간)만 들어가야 합니다\[6\]. <br>
+Numerator를 denominator처럼 아직 시작하지 않은 사람에서만 적합하면, numerator가 각자의 치료 이력에 따라 달라져 결과가 틀어집니다. Numerator에는 outcome 모형에 들어가는 변수(arm, time)만 들어가야 합니다\[3\]. <br>
 
-이제 확률을 사람별로 누적해서 곱하고 역수를 취합니다. 구간 $k$ 끝의 확률은 다음 구간부터 반영합니다. `w_unstab`은 1/p의 누적곱, `w_stab`은 q/p의 누적곱입니다.
+확률을 clone별로 누적해 곱하고 역수를 취합니다. 구간 $k$ 끝의 확률은 다음 구간부터 반영합니다. `w_unstab`은 1/p, `w_stab`은 q/p의 누적곱입니다.
 
 ```{r}
 setorder(long, arm, id, k)
@@ -272,7 +262,7 @@ long[, `:=`(w_unstab = 1 / cumprod(shift(p, fill = 1)),
             w_stab   = cumprod(shift(q, fill = 1)) / cumprod(shift(p, fill = 1))), by = .(arm, id)]
 ```
 
-마지막으로 너무 큰 가중치를 자릅니다(truncation). 군별로 clone마다 마지막 행의 가중치를 모아 99번째 백분위수를 구하고, 그 값을 넘는 가중치를 그 값으로 바꿉니다.
+군별로 clone 마지막 행 가중치의 99 백분위수를 구해, 이를 넘는 값을 그 값으로 바꿉니다(truncation).
 
 ```{r}
 thr <- long[, .(w = w_stab[.N]), by = .(arm, id)][, .(thr = quantile(w, 0.99)), by = arm]
@@ -283,11 +273,11 @@ datatable(long[id %in% c(1, 4) & k <= 4, .(id, arm, k, ppi_day, p, q, w_unstab, 
           rownames = F, caption = "long ; 가중치", options = list(scrollX = T))
 ```
 
-1번 환자의 ppi clone은 첫 구간에 PPI를 시작해 censoring 될 일이 없으므로 `p`가 1입니다. 다만 `q`는 그 구간에 남아 있는 ppi clone 전체에서 구한 값이라 1보다 작고, 그래서 `k = 3`부터 `w_stab`이 1보다 작아집니다. 4번 환자의 non clone은 `k` = 0–2에서 `p`, `q`가 계산되고, 그 곱이 다음 구간부터 가중치로 쌓입니다.
+1번의 ppi clone은 첫 구간에 PPI를 시작해 censoring 될 일이 없으므로 `p` = 1입니다. `q`는 그 구간의 ppi clone 전체에서 구한 값이라 1보다 작고, 그래서 `k = 3`부터 `w_stab`이 1보다 작습니다. 4번의 non clone은 `k` = 0–2의 `p`, `q`가 다음 구간부터 가중치로 쌓입니다.
 
 ### 가중치 옵션
 
-가중치를 만들 때 정해야 하는 것은 크게 네 가지입니다.
+가중치를 만들 때 정할 것은 네 가지입니다.
 
 | 옵션 | 선택지 | 이 실습에서의 선택 |
 |---|---|---|
@@ -296,11 +286,11 @@ datatable(long[id %in% c(1, 4) & k <= 4, .(id, arm, k, ppi_day, p, q, w_unstab, 
 | 안정화 | unstabilized, stabilized | stabilized |
 | 절단(truncation) | 없음, 99.9%, 99.5%, 99% 등 | 군별 99% |
 
-실제 데이터에서는 직전 달 입원 여부나 외래 방문 횟수처럼 시간에 따라 변하면서 치료 시작에도 영향을 주는 변수가 있습니다. 이런 변수는 person-period 데이터의 각 행에 그 시점 값을 붙여 censoring 모형에 넣으면 됩니다. Stabilized weight는 평균이 1 근처로 유지되고 분산이 작습니다. 절단은 분산을 줄이지만 그만큼 보정이 덜 되므로 편향이 생길 수 있습니다\[6\].
+실제 데이터에는 직전 달 입원, 외래 방문 횟수처럼 시간에 따라 변하면서 치료 시작에 영향을 주는 변수가 있습니다. 이런 변수는 person-period 각 행에 그 시점 값을 붙여 censoring 모형에 넣습니다. Stabilized weight는 평균이 1 근처이고 분산이 작습니다. Truncation은 분산을 줄이지만 보정이 덜 되어 편향이 생길 수 있습니다\[3\].
 
 ### 가중치 분포
 
-grace period 직후 구간(`k = 3`)까지 남아 있는 clone의 가중치를 비교합니다. ESS(effective sample size)는 가중치가 고르지 않을수록 작아지는 유효표본수입니다.
+Grace period 직후(`k = 3`)까지 남은 clone의 가중치를 비교합니다. ESS(effective sample size)는 가중치가 고르지 않을수록 작아집니다.
 
 ```{r}
 w_k3 <- melt(long[k == 3, .(arm, id, w_unstab, w_stab, w_trunc)], id.vars = c("arm", "id"), variable.name = "weight")
@@ -327,11 +317,11 @@ ggplot(w_k3, aes(value, fill = arm)) +
   theme_bw()
 ```
 
-non clone의 가중치는 1 근처에 모여 있습니다. ppi clone은 두 덩어리로 나뉩니다. 처음 두 구간 안에 PPI를 시작한 사람은 censoring 될 일이 없어 denominator가 1이고, 마지막 구간에 시작한 사람은 그 구간에 censoring 된 사람들의 몫까지 대신하므로 큰 가중치를 받습니다. Unstabilized에서는 뒤쪽 덩어리가 30을 넘기도 합니다. Stabilized에서는 같은 numerator가 곱해져 전체가 왼쪽으로 옮겨 가고, 99%에서 자르면 오른쪽 꼬리가 잘리면서 ESS가 조금 커집니다.
+non clone의 가중치는 1 근처에 모여 있습니다. ppi clone은 두 덩어리로 나뉩니다. 처음 두 구간에 PPI를 시작한 사람은 censoring 될 일이 없어 denominator가 1이고, 마지막 구간에 시작한 사람은 그 구간에 censoring 된 사람들 몫까지 대신해 큰 가중치를 받습니다. Unstabilized에서는 이 값이 30을 넘기도 합니다. Stabilized에서는 numerator가 곱해져 전체가 왼쪽으로 옮겨 가고, 99% truncation을 하면 오른쪽 꼬리가 잘려 ESS가 조금 커집니다.
 
 ### 공변량 균형
 
-가중치가 제 역할을 하는지는 같은 시점(`k = 3`)에 남아 있는 두 군의 standardized mean difference(SMD)로 확인합니다.
+같은 시점(`k = 3`)에 남은 두 군의 standardized mean difference(SMD)로 가중치가 균형을 맞추는지 확인합니다.
 
 ```{r}
 #| label: fig-5
@@ -356,19 +346,19 @@ ggplot(bal, aes(x = abs(SMD), y = variable, color = Weight)) +
   theme_bw() + theme(legend.position = "bottom")
 ```
 
-가중치를 주기 전에는 나이, 성별, CCI의 SMD가 0.1을 넘지만, 가중치를 주면 모두 0.1 아래로 들어옵니다.
+가중치 전에는 나이, 성별, CCI의 SMD가 0.1을 넘지만, 가중치 후에는 모두 0.1 아래입니다.
 
 ## Outcome 모형
 
 ### Hazard 모형
 
-가중치를 준 상태에서 출혈을 결과로 하는 pooled logistic을 적합합니다\[3\]. 시간은 `k + I(k^2)`로 넣었고, `arm`과의 교호작용을 넣어 두 군의 hazard가 시간에 따라 다르게 변할 수 있게 했습니다. 그래서 비례위험 가정이 필요 없습니다. 가중치가 정수가 아니어서 `quasibinomial`을 썼고, 점추정값은 `binomial`과 같습니다.
+가중치를 준 상태에서 출혈을 outcome으로 하는 pooled logistic을 적합합니다\[4\]. Time은 `k + I(k^2)`로 넣고 `arm`과의 interaction을 넣었습니다. 가중치가 정수가 아니어서 `quasibinomial`을 썼고, 점추정값은 `binomial`과 같습니다.
 
 ```{r}
 fe <- glm(event ~ arm * (k + I(k^2)), data = long, weights = w_trunc, family = quasibinomial)
 ```
 
-사망 hazard 모형도 같은 형태로 적합합니다. Cox였다면 사망에 대한 cause-specific Cox를 하나 더 적합해 조합하거나 Fine-Gray 모형을 써야 했던 부분을 glm 하나로 처리합니다. 같은 구간에 출혈이 있으면 출혈을 먼저 보므로, 출혈이 없는 행에서 적합합니다.
+사망 hazard 모형도 같은 형태로 적합합니다. 같은 구간에 출혈이 있으면 출혈로 보기 때문에 출혈이 없는 행만 씁니다.
 
 ```{r}
 fc <- glm(compet ~ arm * (k + I(k^2)), data = long[event == 0], weights = w_trunc, family = quasibinomial)
@@ -376,7 +366,7 @@ fc <- glm(compet ~ arm * (k + I(k^2)), data = long[event == 0], weights = w_trun
 
 ### 누적발생률
 
-모든 구간(`k` = 0–23)에 대해 두 군의 출혈 hazard(`he`)와 사망 hazard(`hc`)를 예측하고, 앞의 식대로 $S$와 누적발생률(`cif`)을 계산합니다. 두 군은 같은 사람들을 복제한 것이므로 이 값을 그대로 비교할 수 있습니다\[4\].
+구간별(`k` = 0–23)로 두 군의 출혈 hazard(`he`)와 사망 hazard(`hc`)를 예측하고, 앞의 식으로 $S$와 누적발생률(`cif`)을 계산합니다. 두 군은 같은 사람들을 복제한 것이므로 그대로 비교할 수 있습니다\[5\].
 
 ```{r}
 nd <- CJ(arm = factor(c("non", "ppi"), levels = c("non", "ppi")), k = 0:23)
@@ -389,7 +379,7 @@ datatable(nd[, lapply(.SD, function(x) if (is.double(x)) round(x, 4) else x)],
           rownames = F, caption = "nd ; 구간별 hazard와 누적발생률", options = list(scrollX = T))
 ```
 
-12개월(`k = 11`)과 24개월(`k = 23`) 시점의 RD, RR을 구합니다.
+12개월(`k = 11`), 24개월(`k = 23`)의 RD, RR입니다.
 
 ```{r}
 dcast(nd[k %in% c(11, 23)], k ~ arm, value.var = "cif")[, `:=`(RD = ppi - non, RR = ppi / non)] %>%
@@ -399,7 +389,7 @@ dcast(nd[k %in% c(11, 23)], k ~ arm, value.var = "cif")[, `:=`(RD = ppi - non, R
 
 ### 가중치 옵션별 결과
 
-가중치만 바꿔서 24개월 출혈 위험을 비교해 보겠습니다. 위의 hazard 모형과 누적발생률 계산을 함수로 묶어 둡니다.
+가중치만 바꿔 24개월 출혈 위험을 비교합니다. Hazard 모형과 누적발생률 계산을 함수로 묶습니다.
 
 ```{r}
 cif_fun <- function(lg, w = "w_trunc") {
@@ -415,7 +405,7 @@ cif_fun <- function(lg, w = "w_trunc") {
 }
 ```
 
-가중치 없음, unstabilized, stabilized, 99.5% 절단, 99% 절단을 비교합니다.
+가중치 없음, unstabilized, stabilized, 99.5% truncation, 99% truncation을 비교합니다.
 
 ```{r}
 long[, w_none := 1]
@@ -432,13 +422,13 @@ lapply(names(w_opts), function(w) {
   datatable(rownames = F, caption = "가중치 옵션별 24개월 출혈 위험", options = list(dom = "t"))
 ```
 
-가중치 없이 분석하면 RR이 0.72로 PPI 효과가 부풀려집니다. non clone에서는 젊고 건강한 사람이 빠져 위험이 높게, ppi clone에서는 나이 많고 동반질환이 많은 사람이 빠져 위험이 낮게 추정되기 때문입니다. 가중치를 주면 RR이 0.86(unstabilized), 0.88(stabilized)로 올라가고, 두 값은 거의 같습니다. 절단 기준을 99.5%, 99%로 낮추면 RR이 0.85, 0.83으로 조금씩 내려갑니다. 큰 가중치를 받던 사람들의 몫이 줄어들기 때문입니다. 이렇게 절단 기준에 따라 결과가 움직이므로, 어떤 기준을 쓸지 미리 정해 두고 다른 기준의 결과는 민감도 분석으로 함께 보고하는 게 좋습니다.
+가중치가 없으면 RR이 0.72로 PPI 효과가 부풀려집니다. non clone에서는 위험이 낮은 사람이, ppi clone에서는 위험이 높은 사람이 빠지기 때문입니다. 가중치를 주면 RR이 0.86(unstabilized), 0.88(stabilized)입니다. Truncation 기준을 99.5%, 99%로 낮추면 큰 가중치를 받던 사람들의 몫이 줄어 RR이 0.85, 0.83으로 내려갑니다. 결과가 truncation 기준에 따라 달라지므로, 기준을 미리 정하고 다른 기준은 민감도 분석으로 보고하는 게 좋습니다.
 
 ## Bootstrap 신뢰구간
 
-같은 사람이 두 군에 모두 들어가 있고 가중치도 추정한 값이므로 모형이 주는 표준오차를 그대로 쓸 수 없습니다. 사람 단위로 재표본추출한 뒤 clone부터 결과 모형까지 매번 다시 적합하는 bootstrap을 씁니다. 이를 위해 앞에서 한 과정을 함수로 묶습니다. <br>
+같은 사람이 두 군에 모두 들어가 있고 가중치도 추정값이므로, 모형이 주는 표준오차는 쓸 수 없습니다. 사람 단위로 재표본추출해 clone부터 outcome 모형까지 다시 적합하는 bootstrap을 씁니다. 이를 위해 앞의 과정을 함수로 묶습니다. <br>
 
-`make_long()`은 clone, 추적 종료일, person-period 펼치기를 한 번에 합니다. `oc`로 outcome(출혈 또는 사망)을, `bin`으로 구간 길이를 정합니다.
+`make_long()`은 clone, 추적 종료일, person-period를 펼칩니다. (`oc`: outcome, `bin`: 구간 길이)
 
 ```{r}
 make_long <- function(dat, oc, bin = 30) {
@@ -461,7 +451,7 @@ make_long <- function(dat, oc, bin = 30) {
 }
 ```
 
-`add_ipcw()`는 censoring 모형, 누적 가중치, 절단을 한 번에 합니다. grace period의 구간 수(`G`)는 구간 길이에 따라 정해집니다.
+`add_ipcw()`는 censoring 모형, 누적 가중치, truncation을 합니다. Grace period 구간 수(`G`)는 구간 길이로 정해집니다.
 
 ```{r}
 add_ipcw <- function(lg, bin = 30, trunc = 0.99) {
@@ -490,7 +480,7 @@ add_ipcw <- function(lg, bin = 30, trunc = 0.99) {
 }
 ```
 
-출혈과 전체 사망 각각에 대해 bootstrap을 200회 돌립니다. 실제 연구에서는 500회 이상 돌리는 게 좋고, 시간이 오래 걸리면 `parallel::mclapply()`로 병렬 처리하면 됩니다.
+출혈과 전체 사망 각각 bootstrap을 200회 돌립니다. 실제 연구에서는 500회 이상이 좋고, 오래 걸리면 `parallel::mclapply()`로 병렬 처리합니다.
 
 ```{r}
 run_ccw <- function(d, oc) make_long(d, oc) %>% add_ipcw() %>% cif_fun()
@@ -507,7 +497,7 @@ boot_res <- lapply(c("bleed", "death"), function(oc) {
 point <- lapply(c("bleed", "death"), function(oc) run_ccw(dat, oc)[, outcome := oc]) %>% rbindlist()
 ```
 
-점추정값은 원래 데이터로, 95% 신뢰구간은 bootstrap 분포의 2.5, 97.5 백분위수로 구합니다.
+점추정값은 원래 데이터로, 95% CI는 bootstrap 분포의 2.5, 97.5 백분위수로 구합니다.
 
 ```{r}
 oc_lab  <- c(bleed = "Upper GI bleeding", death = "All-cause death")
@@ -526,9 +516,9 @@ res[k %in% c(11, 23)][order(match(outcome, names(oc_lab)), k),
   datatable(rownames = F, caption = "12, 24개월 위험, RD, RR", options = list(dom = "t", scrollX = T))
 ```
 
-24개월 출혈 위험은 3개월 안에 PPI를 시작하는 전략에서 10.7%, 시작하지 않는 전략에서 12.8%로, RD는 −2.1%p(95% CI −6.0, 2.0), RR은 0.83(95% CI 0.55, 1.16)입니다. 점추정값만 보면 24개월 동안 100명당 출혈이 약 2건 적게 생긴다는 뜻이고, RCT 결과를 읽는 것과 같은 방식으로 해석할 수 있습니다. 다만 표본이 3,000명으로 크지 않고 가중치가 고르지 않아 ESS도 작아서, 신뢰구간이 넓고 0(RR은 1)을 포함합니다. 가상 데이터에서 PPI는 치명적 출혈을 통해서만 사망에 영향을 주도록 만들었기 때문에, 24개월 전체 사망은 두 전략이 거의 같습니다(RR 1.01). <br>
+24개월 출혈 위험은 PPI 시작 전략 10.7%, 비시작 전략 12.8%로, RD −2.1%p(95% CI −6.0, 2.0), RR 0.83(95% CI 0.55, 1.16)입니다. 24개월 동안 100명당 출혈이 약 2건 적다는 뜻으로, RCT 결과처럼 읽을 수 있습니다. 표본이 3,000명으로 크지 않고 가중치가 고르지 않아 ESS도 작아서, CI가 넓고 0(RR은 1)을 포함합니다. 가상 데이터에서 PPI는 치명적 출혈을 통해서만 사망에 영향을 주므로, 24개월 전체 사망은 두 전략이 거의 같습니다(RR 1.01). <br>
 
-처음에 단순 비교했을 때는 출혈이 8.6% 대 13.1%(RR 약 0.66)로 PPI 효과가 훨씬 커 보였습니다. Clone-censor-weight로 confounding과 immortal time을 보정하면 효과가 이만큼 줄어듭니다.
+단순 비교에서는 출혈이 8.6% 대 13.1%(RR 약 0.66)로 PPI 효과가 크게 보였습니다. CCW로 confounding과 immortal time을 보정하면 효과가 이만큼 줄어듭니다.
 
 ### 누적발생률 곡선
 
@@ -558,7 +548,7 @@ ggplot(pc, aes(day, cif * 100, color = Strategy, fill = Strategy)) +
 ggsave("img/cif.png", last_plot(), width = 9, height = 4, dpi = 150)
 ```
 
-점선은 grace period가 끝나는 90일입니다. Grace period 동안은 ppi 군에서도 아직 PPI를 시작하지 않은 사람이 많아 두 곡선이 거의 겹치고, 출혈 곡선은 1년이 지나면서 조금씩 벌어집니다. 이처럼 효과가 시간에 따라 달라지는데, HR은 이를 숫자 하나로 평균 내 버립니다.
+점선은 grace period가 끝나는 90일입니다. Grace period 동안은 ppi 군에도 PPI를 아직 시작하지 않은 사람이 많아 두 곡선이 거의 겹치고, 출혈 곡선은 1년이 지나며 벌어집니다. 효과가 시간에 따라 달라지는데, HR은 이를 숫자 하나로 평균 냅니다.
 
 ### 시점별 risk difference
 
@@ -582,7 +572,7 @@ ggplot(prd, aes(day, RD * 100)) +
 
 ### Hazard ratio
 
-마지막으로 pooled logistic이 Cox model과 실제로 같은 것을 추정하는지 확인해 보겠습니다. 결과 모형에서 교호작용을 빼고 `arm`만 넣으면, Cox처럼 두 군의 hazard 비가 일정하다고 가정하는 모형이 됩니다. 이때 `arm` 계수의 지수값(odds ratio)을 HR처럼 볼 수 있습니다\[5\]. 같은 가중치로 weighted Cox model도 적합해서 비교합니다. 신뢰구간은 같은 사람의 clone과 반복 행을 고려한 robust 표준오차로 구했습니다.
+Outcome 모형에서 interaction을 빼고 `arm`만 넣으면, Cox처럼 두 군의 hazard 비가 일정하다고 가정하는 모형이 됩니다. 구간이 짧아 hazard $h$가 작으면 odds $h/(1-h)$가 $h$와 거의 같으므로, `arm`의 odds ratio는 HR과 거의 같아집니다\[6\]. 같은 가중치로 weighted Cox model을 적합해 비교합니다. CI는 같은 사람의 clone과 반복 행을 고려한 robust SE로 구했습니다.
 
 ```{r}
 hr_tab <- lapply(c("bleed", "death"), function(oc) {
@@ -599,11 +589,11 @@ hr_tab <- lapply(c("bleed", "death"), function(oc) {
 datatable(hr_tab, rownames = F, caption = "Pooled logistic OR vs Cox HR", options = list(dom = "t"))
 ```
 
-두 값이 거의 같습니다. 출혈 분석의 Cox model은 사망을 censoring으로 처리했으므로 cause-specific HR이고, pooled logistic의 출혈 hazard 모형도 같은 대상을 추정합니다. 같은 가정이면 두 방법의 결과는 거의 같습니다. Pooled logistic은 여기에 교호작용과 사망 모형을 더해 누적발생률까지 구할 수 있습니다. 이 신뢰구간은 가중치 추정의 불확실성을 반영하지 않으므로, 두 방법을 비교하는 용도로만 보시면 됩니다.
+두 값이 거의 같습니다. 출혈 분석의 Cox model은 사망을 censoring으로 처리한 cause-specific HR이고, pooled logistic의 출혈 hazard 모형도 같은 대상을 추정합니다. 이 CI는 가중치 추정의 불확실성을 반영하지 않으므로 두 방법의 비교 용도로만 보시면 됩니다.
 
 ### 구간 길이
 
-OR이 HR과 비슷해지는 것은 구간별 hazard가 작을 때입니다. 구간 길이를 90일, 30일, 10일로 바꿔 같은 분석을 반복해 보겠습니다. 시간은 `factor(k)`로 넣어 구간마다 따로 추정했습니다.
+구간 길이를 90일, 30일, 10일로 바꿔 같은 분석을 반복합니다. Time은 `factor(k)`로 넣었습니다.
 
 ```{r}
 lapply(c(90, 30, 10), function(b) {
@@ -618,34 +608,34 @@ lapply(c(90, 30, 10), function(b) {
   datatable(rownames = F, caption = "구간 길이별 OR과 HR", options = list(dom = "t"))
 ```
 
-구간이 90일이면 OR 0.955, HR 0.905로 차이가 꽤 나지만, 30일에서는 0.861과 0.846, 10일에서는 0.822와 0.817로 가까워집니다. 구간이 길면 구간 안에서 언제 사건이나 censoring이 일어났는지에 대한 정보가 사라지고, 구간별 hazard가 커져 odds와 hazard의 차이도 벌어지기 때문입니다. 구간 길이가 바뀌면 grace period 안의 가중치 모형도 달라지므로 Cox HR도 조금씩 달라집니다. 구간을 짧게 할수록 행 수가 늘어나니, 사건 빈도와 계산량을 보고 정하면 됩니다.
+90일 구간에서는 OR 0.955, HR 0.905로 차이가 나지만, 30일에서는 0.861과 0.846, 10일에서는 0.822와 0.817로 가까워집니다. 구간이 길면 구간 안의 사건·censoring 시점 정보가 사라지고, 구간별 hazard가 커져 odds와 hazard의 차이도 벌어집니다. 구간 길이가 바뀌면 grace period의 가중치 모형도 달라져 Cox HR도 조금씩 달라집니다. 구간이 짧을수록 행 수가 늘어나므로, 사건 빈도와 계산량을 보고 정합니다.
 
 ## Cox vs Pooled logistic
 
-지금까지 본 내용을 바탕으로 CCW 분석에서 weighted Cox model과 pooled logistic regression을 비교하면 다음과 같습니다.
+CCW 분석에서 weighted Cox model과 pooled logistic regression을 비교하면 다음과 같습니다.
 
 | 항목 | Weighted Cox model | Pooled logistic regression |
 |---|---|---|
-| 주된 결과 | HR (상대적 효과) | 구간별 hazard → 누적발생률, RD, RR (절대위험), 주효과만 넣으면 HR에 가까운 OR |
-| 시간의 처리 | baseline hazard를 비모수적으로 추정해 시간 모양을 정할 필요 없음 | `factor(k)`, 다항식, spline 등으로 시간 모양을 직접 정해야 함 |
-| 비례위험 가정 | 기본 모형에서 필요. 깨지면 시간에 따라 변하는 계수(`tt()`, 구간별 HR)를 따로 넣어야 함 | 군 × 시간 교호작용만 넣으면 필요 없음 |
-| 누적발생률 계산 | baseline hazard + HR로 가능하지만 비례위험 가정에 의존 | 예측한 hazard를 곱하고 더하면 바로 계산됨 |
-| 경쟁사건 | 출혈·사망 cause-specific Cox를 조합하거나 Fine-Gray 모형 사용 | 사망 hazard 모형을 하나 더 적합하면 됨 |
-| Censoring weight | Cox로 구한 baseline hazard에서 계산, 결과 모형과 별개 | 같은 person-period 데이터에서 같은 glm으로 계산 |
-| 시간 정보 | 사건 시점을 일 단위 그대로 사용 | 구간 안에서의 시점 정보는 버림. 구간이 길면 OR과 HR이 벌어짐 |
-| 데이터 크기·계산량 | 사람(clone)당 한 행 또는 가중치가 바뀌는 시점만큼 | 구간 수만큼 행이 늘어남 (30일 구간·2년이면 clone당 최대 24행). 구간을 짧게 할수록 커짐 |
-| 신뢰구간 | HR은 robust SE로 근사 가능(가중치 추정의 불확실성은 빠짐). 누적발생률·RD·RR은 bootstrap 필요 | OR은 robust SE로 근사 가능(가중치 추정의 불확실성은 빠짐). 누적발생률·RD·RR은 bootstrap 필요 |
-| 익숙함 | 임상 논문의 표준이라 독자·reviewer에게 익숙함 | Hernán 연구진의 TTE 연구와 교재에서 쓰이지만, 임상 독자에게는 설명이 필요한 경우가 많음 |
-
-Cox는 시간 모양을 정할 필요가 없고, 데이터를 펼치지 않아도 되며, 익숙합니다. Pooled logistic은 비례위험 가정 없이 누적발생률과 경쟁사건을 다룰 수 있지만, 시간 모양과 구간 길이를 정해야 하고 데이터가 커집니다.
+| 데이터 형태 | clone당 한 행 (또는 가중치가 바뀌는 시점만큼) | 구간별로 펼친 person-period 데이터. 30일 구간·2년이면 clone당 최대 24행 |
+| Time | baseline hazard를 비모수적으로 추정. 모양을 정할 필요 없음 | time을 변수로 넣음. `factor(k)`, 다항식, spline 중 선택 |
+| 구간 길이 | 필요 없음. 일 단위 시점 그대로 사용 | 정해야 함. 구간 안의 시점 정보는 버림. 길면 OR과 HR이 벌어짐 |
+| 주된 결과 | HR | 누적발생률, RD, RR (`arm`만 넣으면 HR에 가까운 OR) |
+| 비례위험 가정 | 필요. 깨지면 `tt()`나 구간별 HR을 따로 넣음 | `arm` × time interaction을 넣으면 필요 없음 |
+| 누적발생률 | baseline hazard + HR로 계산. 비례위험 가정에 의존 | 예측한 hazard로 바로 계산 |
+| Competing risk | cause-specific Cox 조합 또는 Fine-Gray | 사망 hazard 모형 하나 추가 |
+| Censoring weight | Cox model로 따로 계산 | 같은 person-period 데이터에서 같은 glm으로 계산 |
+| 신뢰구간 | HR: robust SE로 근사(가중치 추정의 불확실성은 빠짐). 누적발생률·RD·RR: bootstrap | OR: robust SE로 근사(가중치 추정의 불확실성은 빠짐). 누적발생률·RD·RR: bootstrap |
+| 익숙함 | 임상 논문의 표준 | Hernán 연구진의 TTE 연구와 교재에서 쓰이지만, 임상 독자에게는 설명이 필요한 경우가 많음 |
 
 ## Conclusion
 
-따라서, **질문이 "n년 동안 몇 %"라면 pooled logistic을 주 분석으로 쓰는 게 좋습니다.** CCW 같은 target trial emulation은 RCT처럼 두 전략의 위험을 비교하는 것이 목적이고, grace period 때문에 비례위험 가정이 처음부터 잘 맞지 않습니다. 이 실습처럼 효과가 grace period 이후에 나타나면 HR 하나로는 그 흐름이 묻히고, 사망 같은 경쟁사건도 자주 있을 때는 pooled logistic이 더 좋습니다. 참고로 공변량 보정은 가중치에 맡기고 시간만 비모수적으로 다루고 싶다면, weighted Kaplan-Meier나 Aalen-Johansen으로 누적발생률을 구하는 방법도 같은 목적에 쓸 수 있습니다.
+Pooled logistic는 결국 데이터를 구간별로 펼치고 time을 변수로 넣는 것입니다. 이렇게 구간별 hazard를 직접 얻고, 누적해서 "n년 동안 몇 %"에 답합니다.
 
-**HR은 보조 결과로 함께 보고하면 됩니다.** 실습에서는 30일 구간에서 pooled logistic의 OR(0.861)과 weighted Cox HR(0.846)은 거의 같았습니다.
+**질문이 "n년 동안 몇 %"라면 pooled logistic을 주 분석으로 쓰는 게 좋습니다.** CCW는 grace period 때문에 비례위험 가정이 처음부터 잘 맞지 않고, 사망 같은 competing risk도 흔합니다. 공변량 보정은 가중치에 맡기고 time을 비모수적으로 다루려면 weighted Kaplan-Meier나 Aalen-Johansen으로 누적발생률을 구할 수도 있습니다.
 
-반대로 **Cox가 더 나은 경우**도 있습니다. 상대적 효과만 필요하고 비례위험 가정이 잘 맞거나 추적기간이 길고 사건 시점이 촘촘해 펼친 데이터가 감당하기 어려울 만큼 커질 때, 시간 모양을 정하는 데 자의성이 들어가는 것이 부담스러울 때는 Cox를 추천합니다.
+**HR은 보조 결과로 함께 보고하면 됩니다.** 구간이 짧으면 pooled logistic의 OR과 Cox HR은 거의 같습니다.
+
+**Cox가 나은 경우**도 있습니다. 상대적 효과만 필요하고 비례위험 가정이 맞을 때, 추적기간이 길고 사건 시점이 촘촘해 펼친 데이터가 너무 커질 때, time 모양을 정하는 자의성이 부담스러울 때입니다.
 
 ## Reference
 
@@ -653,10 +643,10 @@ Cox는 시간 모양을 정할 필요가 없고, 데이터를 펼치지 않아�
 
 \[2\] Young JG, Stensrud MJ, Tchetgen Tchetgen EJ, Hernán MA. A causal framework for classical statistical estimands in failure-time settings with competing events. *Stat Med*. 2020;39(8):1199-1236.
 
-\[3\] Hernán MA, Alonso A, Logan R, et al. Observational studies analyzed like randomized experiments: an application to postmenopausal hormone therapy and coronary heart disease. *Epidemiology*. 2008;19(6):766-779.
+\[3\] Cole SR, Hernán MA. Constructing inverse probability weights for marginal structural models. *Am J Epidemiol*. 2008;168(6):656-664.
 
-\[4\] Hernán MA, Robins JM. *Causal Inference: What If*. Boca Raton: Chapman & Hall/CRC; 2020.
+\[4\] Hernán MA, Alonso A, Logan R, et al. Observational studies analyzed like randomized experiments: an application to postmenopausal hormone therapy and coronary heart disease. *Epidemiology*. 2008;19(6):766-779.
 
-\[5\] D'Agostino RB, Lee ML, Belanger AJ, Cupples LA, Anderson K, Kannel WB. Relation of pooled logistic regression to time dependent Cox regression analysis: the Framingham Heart Study. *Stat Med*. 1990;9(12):1501-1515.
+\[5\] Hernán MA, Robins JM. *Causal Inference: What If*. Boca Raton: Chapman & Hall/CRC; 2020.
 
-\[6\] Cole SR, Hernán MA. Constructing inverse probability weights for marginal structural models. *Am J Epidemiol*. 2008;168(6):656-664.
+\[6\] D'Agostino RB, Lee ML, Belanger AJ, Cupples LA, Anderson K, Kannel WB. Relation of pooled logistic regression to time dependent Cox regression analysis: the Framingham Heart Study. *Stat Med*. 1990;9(12):1501-1515.
