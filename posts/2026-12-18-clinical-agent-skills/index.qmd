@@ -1,0 +1,69 @@
+---
+title: "임상통계 R 패키지를 AI agent의 Skill로"
+description: |
+  jstable, jskm 등 차라투 R 패키지의 분석 기능을 검증된 Agent Skill로 등록하고, 기관 서버에 그대로 설치하는 구조를 정리함.
+categories:
+  - R
+  - agent
+  - ai
+  - statistics
+  - onpremise
+author:
+  name: "Changwoo Lim"
+  email: limcw@zarathu.com
+  url: https://github.com/ChangwooLim
+date: 2026-12-18
+format: html
+execute:
+  freeze: true
+draft: false
+license: CC BY-NC
+---
+
+LLM에게 통계 분석을 맡길 때 가장 걱정되는 것은 그때그때 새로 짠 코드가 맞는지 확인할 길이 없다는 점임. openstat.ai AI 분석과 기관 전용 배포판은 이 문제를 코드 생성 대신 등록제로 풀었음. 분석 방법 하나를 검증된 Skill 하나로 등록하고, AI는 어떤 Skill을 어떤 인자로 부를지만 정함.
+
+이 글은 그 표준과 배포 구조를 요약함. 원문은 [Agent Skill 표준, 등록부](https://zarathucorp.github.io/clinical-agent-docs/skill-standard/)와 [기관 전용 배포, 보안 운영 가이드](https://zarathucorp.github.io/clinical-agent-docs/onprem-ops/).
+
+## Skill 하나의 구성
+
+| 구성요소 | 하는 일 |
+|---|---|
+| YAML 명세 | 입력 인자 형식, 데이터 검증 규칙, 실행 조건, 출력 표, 오류 코드별 처리, 결과 검수 기준, 예제 |
+| R wrapper | 검증을 마친 인자로 jstable, jskm 등 실제 분석 함수를 부르고 결과를 표, 그림으로 정리 |
+| 테스트 | 정상 사례는 독립적으로 계산한 기준값과 대조, 오류 사례는 정해 둔 오류 코드로 막히는지 확인 |
+| 예제 데이터 | R 패키지에 들어 있는 공개 자료를 허용 목록으로 지정 |
+
+- 넷 중 하나라도 빠지면 등록부 생성기를 통과하지 못함
+- 생성기가 만드는 등록부(`registry.json`)를 agent와 R 실행 서비스가 함께 읽음 -> 문서용 목록이 아니라 실행 기준
+- 통계 분석 방법 하나가 Skill 하나
+
+## 실행 순서
+
+1. agent가 요청과 자료 구조(변수 이름, 형식, 요약통계)를 보고 Skill과 인자를 고름
+2. R 실행 서비스가 명세대로 인자와 자료를 먼저 검사함. 통과하지 못하면 실행하지 않고 오류 코드와 고칠 방법을 돌려줌
+3. 통과하면 R wrapper를 실행하고 결과를 표, 그림, 주석, 경고의 같은 구조로 돌려줌
+4. agent는 결과표를 인용해 답변이나 보고서를 씀. 보고서 서술에 결과표에 없는 수치가 들어가면 제출이 거부됨
+
+- LLM은 자료의 개별 행 값을 보지 않음. R 코드를 받아 실행하는 경로도 없음
+
+## 기관 서버에 설치
+
+- Docker 이미지 두 개(agent API, R 실행 서비스)와 compose 파일 하나
+- 전용 LLM은 같은 compose에 vLLM으로 넣거나 별도 GPU 서버에 두고 게이트웨이로 연결. 오픈소스 모델을 기관 안에서 돌림
+- R 실행 서비스는 외부로 나가는 연결이 없는 내부망에만 붙음. 원자료를 다루는 곳을 이 서비스 하나로 좁힘
+- 접속은 사용자별 API Key와 허용 IP로 제한
+- 요청, 도구 호출, Skill 버전, 결과, 전문가 검토가 프로젝트별 Audit Trail에 해시체인으로 남음. 관리자 화면에서 조회, 내보내기
+
+![관리자 화면의 Audit Trail](img/admin-audit.png){width="85%"}
+
+- 통계 전문가는 산출물마다 승인, 수정, 반려를 남기고, 수정본 파일을 붙이면 새 산출물로 연결됨
+
+![관리자 화면의 산출물 검토](img/admin-review.png){width="85%"}
+
+## 문서
+
+- [Agent Skill 표준, 등록부](https://zarathucorp.github.io/clinical-agent-docs/skill-standard/): 명세 필드, 검증 규칙, 오류 코드, wrapper 작성법, 테스트, 등록 절차(개발자용)
+- [기관 전용 배포, 보안 운영 가이드](https://zarathucorp.github.io/clinical-agent-docs/onprem-ops/): 요구 사양, 설치, LLM 연결, 접근 제어, 업로드 자료 처리, Audit Trail, 백업, 업그레이드
+- [openstat AI 분석 사용자 가이드](https://zarathucorp.github.io/clinical-agent-docs/user-guide/): 화면 사용법
+
+Skill로 만들었으면 하는 분석 방법이나 설치 관련 질문은 댓글로 남겨 주시면 반영함.

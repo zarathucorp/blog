@@ -1,0 +1,89 @@
+---
+title: "openstat.ai AI 분석 사용법"
+description: |
+  자료를 고르고 원하는 분석을 문장으로 쓰면 AI agent가 등록된 통계 모듈로 분석하고, 통계 전문가 검토까지 한 화면에서 이어짐.
+categories:
+  - openstat
+  - ai
+  - agent
+  - statistics
+  - clinicalresearch
+author:
+  name: "Changwoo Lim"
+  email: limcw@zarathu.com
+  url: https://github.com/ChangwooLim
+date: 2026-12-18
+format: html
+execute:
+  freeze: true
+draft: false
+license: CC BY-NC
+---
+
+openstat.ai에 AI 분석 화면이 생김. 분석하고 싶은 내용을 문장으로 쓰면 AI agent가 알맞은 통계 모듈을 골라 실행하고 결과를 설명함. 연구 전체를 맡기면 분석계획부터 Word, PowerPoint 보고서 초안까지 이어서 만듦.
+
+이 글은 화면 순서대로 쓰는 법을 정리함. 자세한 내용은 [사용자 가이드](https://zarathucorp.github.io/clinical-agent-docs/user-guide/)에 있음.
+
+## 할 수 있는 일
+
+| 하고 싶은 일 | 요청 예 | 받는 것 |
+|---|---|---|
+| 분석 하나 | "성별에 따라 나이 평균이 다른지 t-test 해 줘" | 답변 안의 결과표와 설명 |
+| 연구 전체와 보고서 | "성별에 따른 생존 차이를 KM, log-rank, Cox로 분석하고 논문 형식 보고서 초안(docx, pptx)을 만들어 줘" | 분석계획, 데이터 검증, 결과, 그림, 품질검증, 보고서 |
+| 분석계획서 | "치료군별 재발 위험을 비교하는 분석계획을 세워 줘" | 분석계획, SAP 초안 |
+| 자료 점검 | "분석 전에 데이터에 문제가 없는지 봐 줘" | 데이터 검증 결과 |
+| 통계 방법 질문 | "두 그룹 비율 비교에 Fisher 검정과 카이제곱 검정 중 무엇을 써야 해?" | 근거를 표시한 답변 |
+
+- 분석은 미리 검증해 등록한 통계 모듈(Agent Skill) 100여 종으로만 실행. AI가 통계 코드를 그때그때 새로 짜지 않음
+- 기술통계, Table 1, 회귀분석, 생존분석, 성향점수, 메타분석, 표본수 계산, 머신러닝 등. 전체 목록은 사용자 가이드 13장
+
+## 1. 자료 고르기
+
+- "새 분석"에서 제목을 쓰고 예제 자료를 고르거나 내 자료를 올림
+- 올릴 수 있는 형식: csv, tsv, xlsx, xls, sav, dta, sas7bdat(50MB 이하)
+- 올리면 이름, 연락처 같은 직접 식별자 열은 지우고 환자번호는 가명으로 바꿔 저장함. 처리 결과가 바로 아래에 나옴
+
+![업로드 직후 처리 결과(합성 자료)](img/ai-upload-result.png){width="50%"}
+
+- 범주 합치기, 0/1 재코딩, 나이 구간화 같은 자료 가공은 하지 않음 -> 필요한 변수는 올리기 전에 만들어 둠
+
+## 2. 요청 쓰기
+
+- 분석 목적, 변수, 비교할 집단을 적을수록 정확함
+- "분석해 줘"처럼 목적이 불분명하면 AI가 먼저 확인 질문을 함. 같은 칸에 답하면 앞 대화를 이어서 진행
+
+![AI 확인 질문과 답변 칸](img/ai-ask-user.png){width="80%"}
+
+## 3. 결과 보기
+
+- 결과표는 답변 안에 표로 보임
+- 답변의 수치는 결과표에서 옮긴 것. 중요한 수치는 결과 파일과 대조 권장
+
+![결과표가 표로 보이는 AI 답변](img/ai-answer.png){width="80%"}
+
+- 연구 전체를 맡기면 분석계획, 데이터 검증, 분석 결과, 그림, 품질검증, 보고서가 산출물 목록에 쌓임
+- 보고서는 Word(논문 Methods, Results 초안)와 PowerPoint(분석마다 슬라이드 한 장에 첫 결과표와 첫 그림) 두 가지
+
+![PowerPoint 보고서의 분석 슬라이드](img/ai-report-pptx.png){width="80%"}
+
+## 4. 전문가 검토
+
+- AI가 만든 산출물은 모두 "전문가 검토 전"으로 나오고 보고서에는 "검토 전 초안"이 붙음
+- 검토자는 산출물마다 승인, 수정, 반려를 남김. 수정, 반려는 사유를 적어야 저장되고, 수정본 파일을 붙이면 새 산출물로 연결됨
+- 분석한 사용자 화면에 검토 결과, 검토자, 사유가 보이고, 기록은 프로젝트 Audit Trail에 남음
+
+![전문가 검토 창](img/ai-review-dialog.png){width="55%"}
+
+## 하지 않는 일
+
+- 등록되지 않은 분석 방법 실행. 사용자가 보낸 R 코드도 실행하지 않음
+- 개별 대상자 값 나열, 자료 원본 내보내기
+- 결과 확정. 외부 제출 전에는 통계 전문가 검토를 거침
+
+## 문서
+
+- [openstat AI 분석 사용자 가이드](https://zarathucorp.github.io/clinical-agent-docs/user-guide/): 화면별 사용법, 오류 대처, 검토 절차, 품질 측정 결과
+- [Agent Skill 표준, 등록부](https://zarathucorp.github.io/clinical-agent-docs/skill-standard/): 통계 모듈을 만들고 등록하는 규칙(개발자용)
+- [기관 전용 배포, 보안 운영 가이드](https://zarathucorp.github.io/clinical-agent-docs/onprem-ops/): 기관 서버에 설치해 쓰는 방법
+
+써 보고 불편한 점이나 필요한 분석은 댓글로 남겨 주시면 반영함.
